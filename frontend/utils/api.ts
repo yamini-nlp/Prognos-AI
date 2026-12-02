@@ -44,7 +44,17 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const error = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(error.detail || `Request failed: ${res.status}`);
+    const detail = error?.detail;
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map((d: { loc?: unknown[]; msg?: string }) => {
+          const field = Array.isArray(d?.loc) ? d.loc.filter(p => p !== 'body').join('.') : '';
+          return field ? `${field}: ${d?.msg ?? 'invalid value'}` : d?.msg ?? 'invalid value';
+        })
+        .join('; ');
+      throw new Error(messages || `Request failed: ${res.status}`);
+    }
+    throw new Error(typeof detail === 'string' && detail ? detail : `Request failed: ${res.status}`);
   }
   return res.json();
 }
@@ -58,6 +68,6 @@ export const api = {
     request('/train', { method: 'POST', body: JSON.stringify(body) }),
   health: () => request<{ status: string; model_status: ModelStatus }>('/health'),
   sampleNote: (specialty?: string) =>
-    request<{ note: string; specialty: string }>(`/sample-note${specialty ? `?specialty=${specialty}` : ''}`),
+    request<{ note: string; specialty: string }>(`/sample-note${specialty ? `?specialty=${encodeURIComponent(specialty)}` : ''}`),
   modelStatus: () => request<ModelStatus>('/models/status'),
 };
