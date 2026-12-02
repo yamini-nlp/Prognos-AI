@@ -80,7 +80,8 @@ class GroqAdvancedModel:
             model=GROQ_MODEL,
             messages=messages,  # type: ignore[arg-type]
             temperature=0.1,
-            max_tokens=512,
+            max_completion_tokens=2048,
+            extra_body={"reasoning_effort": "low"},
         )
 
         raw = response.choices[0].message.content or ""
@@ -128,7 +129,8 @@ class GroqAdvancedModel:
             model=GROQ_MODEL,
             messages=messages,  # type: ignore[arg-type]
             temperature=0.1,
-            max_tokens=800,
+            max_completion_tokens=2048,
+            extra_body={"reasoning_effort": "low"},
         )
 
         raw = response.choices[0].message.content or ""
