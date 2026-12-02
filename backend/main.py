@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from pydantic import BaseModel, Field
-from typing import Optional, List, Literal, Any
+from typing import Optional, List, Literal, Any, Dict
 import logging
 import traceback
 import threading
@@ -47,7 +47,7 @@ class PredictRequest(BaseModel):
     note: str = Field(..., min_length=20, max_length=8000)
     task: Literal["readmission", "los_band", "specialty"] = "readmission"
     model_type: Literal["baseline", "groq", "hybrid"] = "baseline"
-    tabular: Optional[dict] = None
+    tabular: Optional[Dict[str, float]] = None
     explain_method: Literal["tfidf", "shap"] = "tfidf"
 
 
@@ -59,7 +59,7 @@ class ExplainRequest(BaseModel):
 
 
 class TrainRequest(BaseModel):
-    tasks: Optional[List[str]] = None
+    tasks: Optional[List[Literal["readmission", "los_band", "specialty"]]] = Field(default=None, min_length=1)
     n_samples: int = Field(default=1200, ge=200, le=5000)
     force_regenerate: bool = False
 
