@@ -118,8 +118,9 @@ def _auto_train():
 @app.on_event("startup")
 async def startup_event():
     warn_if_groq_key_missing()
-    thread = threading.Thread(target=_auto_train, daemon=True)
-    thread.start()
+    if settings.auto_train:
+        thread = threading.Thread(target=_auto_train, daemon=True)
+        thread.start()
 
 
 @app.get("/")
