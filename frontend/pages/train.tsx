@@ -37,7 +37,8 @@ export default function TrainPage() {
   const [forceRegenerate, setForceRegenerate] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [polling, setPolling] = useState(false);
+  const [pollSession, setPollSession] = useState(0);
+  const MAX_POLLS = 60;
 
   const fetchStatus = async () => {
     try {
@@ -51,12 +52,18 @@ export default function TrainPage() {
   useEffect(() => { fetchStatus(); }, []);
 
   useEffect(() => {
-    if (!polling) return;
+    if (pollSession === 0) return;
+    let polls = 0;
     const interval = setInterval(() => {
+      polls += 1;
+      if (polls > MAX_POLLS) {
+        clearInterval(interval);
+        return;
+      }
       fetchStatus();
     }, 3000);
     return () => clearInterval(interval);
-  }, [polling]);
+  }, [pollSession]);
 
   const handleTrain = async () => {
     setTraining(true);
@@ -64,8 +71,8 @@ export default function TrainPage() {
     setError('');
     try {
       await api.train({ n_samples: nSamples, force_regenerate: forceRegenerate });
-      setMessage('Training started in background. This page auto-updates every 3 seconds.');
-      setPolling(true);
+      setMessage('Training started in background. This page auto-updates every 3 seconds for up to 3 minutes; use Refresh afterwards.');
+      setPollSession(n => n + 1);
     } catch (e: any) {
       setError(e.message || 'Training request failed.');
     } finally {
