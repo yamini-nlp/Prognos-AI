@@ -75,6 +75,8 @@ class BaselineModel:
         pred_class = int(self.pipeline.predict(processed)[0])
         if clf.coef_.ndim == 1:
             coefs = clf.coef_
+        elif clf.coef_.shape[0] == 1:
+            coefs = clf.coef_[0]
         else:
             coefs = clf.coef_[pred_class]
         tfidf_scores = vec.toarray()[0]
