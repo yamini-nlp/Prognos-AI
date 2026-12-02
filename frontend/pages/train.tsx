@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { Loader2, CheckCircle2, Circle, RefreshCw, Info, ArrowRight } from 'lucide-react';
+import { Loader2, CheckCircle2, Circle, RefreshCw, ArrowRight } from 'lucide-react';
 import { api, ModelStatus } from '../utils/api';
 import { Navbar } from '../components/Navbar';
 
@@ -33,10 +33,9 @@ export default function TrainPage() {
   const router = useRouter();
   const [status, setStatus] = useState<ModelStatus | null>(null);
   const [training, setTraining] = useState(false);
-  const [nSamples, setNSamples] = useState(1200);
+  const [nSamples, setNSamples] = useState(200);
   const [forceRegenerate, setForceRegenerate] = useState(false);
   const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
   const [pollSession, setPollSession] = useState(0);
   const MAX_POLLS = 60;
 
@@ -45,7 +44,7 @@ export default function TrainPage() {
       const data = await api.health();
       setStatus(data.model_status);
     } catch {
-      setError('.');
+      setStatus(null);
     }
   };
 
@@ -68,13 +67,12 @@ export default function TrainPage() {
   const handleTrain = async () => {
     setTraining(true);
     setMessage('');
-    setError('');
     try {
       await api.train({ n_samples: nSamples, force_regenerate: forceRegenerate });
       setMessage('Training started in background. This page auto-updates every 3 seconds for up to 3 minutes; use Refresh afterwards.');
       setPollSession(n => n + 1);
-    } catch (e: any) {
-      setError(e.message || 'Training request failed.');
+    } catch {
+      setMessage('');
     } finally {
       setTraining(false);
     }
@@ -101,12 +99,6 @@ export default function TrainPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 space-y-5">
 
-              {error && (
-                <div className="rounded-xl px-4 py-3.5 flex items-start gap-3 bg-danger-pale border border-rose-200" role="alert">
-                  <Info className="w-4 h-4 flex-shrink-0 mt-0.5 text-danger" />
-                  <p className="text-rose-800 text-[13px]">{error}</p>
-                </div>
-              )}
               {message && (
                 <div className="rounded-xl px-4 py-3.5 flex items-start gap-3 bg-success-pale border border-emerald-200" role="status">
                   <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5 text-success" />
