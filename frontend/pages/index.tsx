@@ -19,7 +19,7 @@ const TASKS = [
 ];
 
 const MODELS = [
-  { name: 'Groq LLM', sub: 'LLaMA-3 70B', desc: 'State-of-the-art language model analyzes clinical text with deep medical reasoning and structured JSON output.', badge: 'Recommended', badgeClass: 'bg-brand-pale text-brand border border-brand-border' },
+  { name: 'Groq LLM', sub: 'GPT-OSS 120B', desc: 'State-of-the-art language model analyzes clinical text with deep medical reasoning and structured JSON output.', badge: 'Recommended', badgeClass: 'bg-brand-pale text-brand border border-brand-border' },
   { name: 'TF-IDF Baseline', sub: 'Logistic Regression', desc: 'Fast, interpretable model using 20k TF-IDF features with trigrams. Trains in under 60 seconds on synthetic data.', badge: 'Offline', badgeClass: 'bg-success-pale text-success border border-emerald-200' },
   { name: 'Hybrid Model', sub: 'Text + Vitals Fusion', desc: 'Combines TF-IDF text embeddings with 18 engineered clinical features for maximum predictive accuracy.', badge: 'Best Accuracy', badgeClass: 'bg-warning-pale text-warning border border-amber-200' },
 ];
