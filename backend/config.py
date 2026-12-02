@@ -5,6 +5,9 @@ from pathlib import Path
 logger = logging.getLogger("prognosai.config")
 
 
+BASE_DIR = Path(__file__).resolve().parent
+
+
 class Settings(BaseSettings):
     groq_api_key: str = ""
     model_dir: str = "./saved_models"
@@ -12,7 +15,7 @@ class Settings(BaseSettings):
     env: str = "development"
     allowed_origins: str = "http://localhost:3000"
 
-    model_config = {"env_file": ".env", "extra": "ignore", "protected_namespaces": ("settings_",)}
+    model_config = {"env_file": str(BASE_DIR / ".env"), "extra": "ignore", "protected_namespaces": ("settings_",)}
 
     @property
     def groq_key_configured(self) -> bool:
@@ -25,12 +28,11 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_DIR = BASE_DIR / "saved_models"
-DATA_DIR = BASE_DIR / "data"
+MODEL_DIR = (BASE_DIR / settings.model_dir).resolve()
+DATA_DIR = (BASE_DIR / settings.data_dir).resolve()
 
-MODEL_DIR.mkdir(exist_ok=True)
-DATA_DIR.mkdir(exist_ok=True)
+MODEL_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 TASKS = ["readmission", "los_band", "specialty"]
 
