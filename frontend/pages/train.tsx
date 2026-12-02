@@ -33,7 +33,7 @@ export default function TrainPage() {
   const router = useRouter();
   const [status, setStatus] = useState<ModelStatus | null>(null);
   const [training, setTraining] = useState(false);
-  const [nSamples, setNSamples] = useState(200);
+  const [nSamples, setNSamples] = useState(1200);
   const [forceRegenerate, setForceRegenerate] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -45,7 +45,7 @@ export default function TrainPage() {
       const data = await api.health();
       setStatus(data.model_status);
     } catch {
-      setStatus(null);
+      setError('.');
     }
   };
 
