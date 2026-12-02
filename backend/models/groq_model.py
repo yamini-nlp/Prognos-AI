@@ -86,8 +86,13 @@ class GroqAdvancedModel:
         raw = response.choices[0].message.content or ""
         parsed = self._parse_response(raw)
 
-        prediction = int(parsed.get("prediction", 0))
-        confidence = float(parsed.get("confidence", 0.5))
+        try:
+            prediction = int(parsed.get("prediction", 0))
+            confidence = float(parsed.get("confidence", 0.5))
+        except (TypeError, ValueError):
+            raise ValueError("Groq response contained a non-numeric prediction or confidence.")
+        if not 0 <= prediction < n_classes:
+            raise ValueError(f"Groq returned out-of-range prediction {prediction} for task '{self.task}'.")
         confidence = max(0.0, min(1.0, confidence))
 
         proba_arr = np.full(n_classes, (1 - confidence) / max(n_classes - 1, 1))
