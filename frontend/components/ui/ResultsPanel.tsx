@@ -86,11 +86,11 @@ export function ResultsPanel({ result, note }: Props) {
         </div>
       )}
 
-      {(explanation?.risk_factors?.length ?? 0) > 0 && (
+      {((explanation?.risk_factors?.length ?? 0) > 0 || (explanation?.protective_factors?.length ?? 0) > 0) && (
         <div className="card p-5">
           <p className="section-label mb-3">Risk & Protective Factors</p>
           <div className="space-y-2">
-            {explanation!.risk_factors.map((f, i) => (
+            {(explanation!.risk_factors ?? []).map((f, i) => (
               <div key={i} className="flex items-start gap-2.5 p-2.5 rounded-lg bg-danger-pale">
                 <TrendingUp className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-danger" aria-hidden="true" />
                 <span className="sr-only">Risk factor:</span>
@@ -100,7 +100,7 @@ export function ResultsPanel({ result, note }: Props) {
           </div>
           {(explanation?.protective_factors?.length ?? 0) > 0 && (
             <div className="mt-2.5 space-y-2">
-              {explanation!.protective_factors.map((f, i) => (
+              {(explanation!.protective_factors ?? []).map((f, i) => (
                 <div key={i} className="flex items-start gap-2.5 p-2.5 rounded-lg bg-success-pale">
                   <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-success" aria-hidden="true" />
                   <span className="sr-only">Protective factor:</span>
