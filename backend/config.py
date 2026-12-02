@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 class Settings(BaseSettings):
     groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
     model_dir: str = "./saved_models"
     data_dir: str = "./data"
     env: str = "development"
@@ -42,7 +43,7 @@ TASK_LABELS = {
     "specialty": ["Cardiology", "Neurology", "Orthopedics", "Oncology", "General Medicine"],
 }
 
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = settings.groq_model
 
 
 def warn_if_groq_key_missing() -> None:
