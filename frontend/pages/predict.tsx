@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { Loader2, Sparkles, ChevronDown, ChevronUp, Info } from 'lucide-react';
@@ -33,9 +33,11 @@ export default function PredictPage() {
   const [loadingSample, setLoadingSample] = useState<string | null>(null);
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [error, setError] = useState('');
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (router.query.task) setTask(router.query.task as Task);
+    const queryTask = Array.isArray(router.query.task) ? router.query.task[0] : router.query.task;
+    if (queryTask && TASKS.some(t => t.id === queryTask)) setTask(queryTask as Task);
   }, [router.query.task]);
 
   const loadSample = async (specialty: string) => {
@@ -57,6 +59,7 @@ export default function PredictPage() {
       setError('Please enter a clinical note (minimum 20 characters).');
       return;
     }
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError('');
     setResult(null);
@@ -68,11 +71,11 @@ export default function PredictPage() {
         tabular: Object.keys(tabular).length ? tabular : undefined,
         explain_method: explainMethod,
       });
-      setResult(res);
+      if (requestId === requestIdRef.current) setResult(res);
     } catch (e: any) {
-      setError(e.message || 'Prediction failed. Check the backend is running.');
+      if (requestId === requestIdRef.current) setError(e.message || 'Prediction failed. Check the backend is running.');
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [note, task, modelType, tabular, explainMethod]);
 
@@ -104,7 +107,7 @@ export default function PredictPage() {
                       type="button"
                       role="radio"
                       aria-checked={task === t.id}
-                      onClick={() => { setTask(t.id); setResult(null); }}
+                      onClick={() => { setTask(t.id); requestIdRef.current++; setLoading(false); setResult(null); }}
                       className={`selectable-card ${task === t.id ? 'selectable-card-active' : 'selectable-card-inactive'}`}
                     >
                       <p className={`font-semibold text-[13px] ${task === t.id ? 'text-brand' : 'text-ink'}`}>
@@ -127,7 +130,7 @@ export default function PredictPage() {
                       type="button"
                       role="radio"
                       aria-checked={modelType === m.id}
-                      onClick={() => { setModelType(m.id); setResult(null); }}
+                      onClick={() => { setModelType(m.id); requestIdRef.current++; setLoading(false); setResult(null); }}
                       className={`selectable-card ${modelType === m.id ? 'selectable-card-active' : 'selectable-card-inactive'}`}
                     >
                       <div className="flex items-center justify-between mb-1">
@@ -163,7 +166,7 @@ export default function PredictPage() {
                           type="button"
                           role="radio"
                           aria-checked={explainMethod === opt.id}
-                          onClick={() => { setExplainMethod(opt.id); setResult(null); }}
+                          onClick={() => { setExplainMethod(opt.id); requestIdRef.current++; setLoading(false); setResult(null); }}
                           className={`flex-1 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${explainMethod === opt.id ? 'bg-brand text-white' : 'bg-white text-muted'}`}
                         >
                           {opt.label}
@@ -200,7 +203,7 @@ export default function PredictPage() {
 
                 <textarea
                   value={note}
-                  onChange={e => { setNote(e.target.value); setResult(null); setError(''); }}
+                  onChange={e => { setNote(e.target.value); requestIdRef.current++; setLoading(false); setResult(null); setError(''); }}
                   placeholder="Paste a clinical discharge note here, or click a specialty button above to load a realistic synthetic example..."
                   className="w-full h-[220px] rounded-xl px-4 py-3.5 text-[12.5px] leading-relaxed font-mono outline-none transition-all duration-150 resize-none bg-surface border-[1.5px] border-border text-gray-700 focus:bg-white focus:border-brand focus:ring-2 focus:ring-brand/10 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
                 />
