@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     model_dir: str = "./saved_models"
     data_dir: str = "./data"
     env: str = "development"
+    auto_train: bool = False
     allowed_origins: str = "http://localhost:3000"
 
     model_config = {"env_file": str(BASE_DIR / ".env"), "extra": "ignore", "protected_namespaces": ("settings_",)}
