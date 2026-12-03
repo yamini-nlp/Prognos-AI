@@ -1,7 +1,10 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const DEFAULT_TIMEOUT_MS = 60000;
+const HEALTH_TIMEOUT_MS = 15000;
 
 export type Task = 'readmission' | 'los_band' | 'specialty';
 export type ModelType = 'baseline' | 'groq' | 'hybrid';
+export type ExplainMethod = 'tfidf' | 'shap';
 
 export interface TabularFeatures {
   age?: number; gender?: number; hr?: number; sbp?: number; dbp?: number;
@@ -11,7 +14,7 @@ export interface TabularFeatures {
 
 export interface PredictRequest {
   note: string; task: Task; model_type: ModelType; tabular?: TabularFeatures;
-  explain_method?: 'tfidf' | 'shap';
+  explain_method?: ExplainMethod;
 }
 
 export interface TokenSpan {
@@ -38,10 +41,24 @@ export interface ModelStatus {
   [task: string]: { baseline: boolean; groq: boolean; hybrid: boolean; };
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' }, ...options,
-  });
+async function request<T>(path: string, options?: RequestInit, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      throw new Error('Request timed out');
+    }
+    throw new Error('Could not reach the API');
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) {
     const error = await res.json().catch(() => ({ detail: res.statusText }));
     const detail = error?.detail;
@@ -62,12 +79,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export const api = {
   predict: (body: PredictRequest) =>
     request<PredictionResponse>('/predict', { method: 'POST', body: JSON.stringify(body) }),
-  explain: (body: { note: string; task: Task; model_type: ModelType }) =>
+  explain: (body: { note: string; task: Task; model_type: ModelType; tabular?: TabularFeatures; explain_method?: ExplainMethod }) =>
     request('/explain', { method: 'POST', body: JSON.stringify(body) }),
   train: (body: { tasks?: string[]; n_samples?: number; force_regenerate?: boolean }) =>
     request('/train', { method: 'POST', body: JSON.stringify(body) }),
-  health: () => request<{ status: string; model_status: ModelStatus }>('/health'),
+  health: () =>
+    request<{ status: string; model_status: ModelStatus }>('/health', undefined, HEALTH_TIMEOUT_MS),
   sampleNote: (specialty?: string) =>
     request<{ note: string; specialty: string }>(`/sample-note${specialty ? `?specialty=${encodeURIComponent(specialty)}` : ''}`),
-  modelStatus: () => request<ModelStatus>('/models/status'),
+  modelStatus: () => request<ModelStatus>('/models/status', undefined, HEALTH_TIMEOUT_MS),
 };
