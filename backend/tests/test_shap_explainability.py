@@ -1,59 +1,77 @@
 import sys
 from pathlib import Path
 
+import numpy as np
+import pytest
+from scipy.sparse import hstack
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import TASKS
+from utils.text_processing import preprocess_batch
 
 
-def test_baseline_get_shap_values_returns_nonempty_string_float_tuples(trained_models):
+def _margin(decision, pred):
+    decision = np.asarray(decision)
+    if decision.ndim == 1:
+        return float(decision[0])
+    return float(decision[0][pred])
+
+
+def test_baseline_shap_values_are_scored_features(trained_models):
+    note = trained_models["dataframe"]["note"].iloc[0]
+    for task in TASKS:
+        features = trained_models["baseline"][task].get_shap_values(note, n=10)
+        assert 0 < len(features) <= 10
+        for name, score in features:
+            assert isinstance(name, str)
+            assert isinstance(score, float)
+
+
+def test_hybrid_shap_values_include_vitals(trained_models):
+    note = trained_models["dataframe"]["note"].iloc[0]
+    for task in TASKS:
+        features = trained_models["hybrid"][task].get_shap_values(note, n=12)
+        names = [name for name, _ in features]
+        assert 0 < len(features) <= 12
+        assert any(name.startswith("vitals: ") for name in names)
+
+
+def test_baseline_shap_values_sum_to_model_margin(trained_models):
     dataframe = trained_models["dataframe"]
-
     for task in TASKS:
         model = trained_models["baseline"][task]
-        note = dataframe["note"].iloc[0]
-
-        top_features = model.get_shap_values(note, n=15)
-
-        assert isinstance(top_features, list)
-        assert len(top_features) > 0
-        for feature, score in top_features:
-            assert isinstance(feature, str)
-            assert isinstance(score, float)
+        for note in dataframe["note"].iloc[:5]:
+            result = model.shap_decomposition(note)
+            pred, _ = model.predict(note)
+            processed = preprocess_batch([note], lemmatize=True)
+            margin = _margin(model.pipeline.decision_function(processed), pred)
+            assert result["values"].sum() + result["base_value"] == pytest.approx(result["logit"], abs=1e-6)
+            assert result["logit"] == pytest.approx(margin, abs=1e-6)
 
 
-def test_hybrid_get_shap_values_returns_nonempty_string_float_tuples(trained_models):
+def test_hybrid_shap_values_sum_to_model_margin(trained_models):
     dataframe = trained_models["dataframe"]
-
+    vitals = {"age": 72, "hr": 104, "sbp": 98, "dbp": 60, "rr": 22, "spo2": 91, "temp": 100.4}
     for task in TASKS:
         model = trained_models["hybrid"][task]
-        note = dataframe["note"].iloc[0]
+        for note in dataframe["note"].iloc[:5]:
+            for tabular in (None, vitals):
+                result = model.shap_decomposition(note, tabular=tabular)
+                pred, _ = model.predict(note, tabular=tabular)
+                processed = preprocess_batch([note], lemmatize=True)
+                X = hstack([model.tfidf.transform(processed), model._tabular_row(tabular)])
+                margin = _margin(model.clf.decision_function(X), pred)
+                assert result["values"].sum() + result["base_value"] == pytest.approx(result["logit"], abs=1e-6)
+                assert result["logit"] == pytest.approx(margin, abs=1e-6)
 
-        top_features = model.get_shap_values(note, n=12)
 
-        assert isinstance(top_features, list)
-        assert len(top_features) > 0
-        for feature, score in top_features:
-            assert isinstance(feature, str)
-            assert isinstance(score, float)
-
-
-def test_hybrid_get_shap_values_accepts_tabular_input(trained_models):
-    dataframe = trained_models["dataframe"]
-    task = TASKS[0]
-    model = trained_models["hybrid"][task]
-    note = dataframe["note"].iloc[0]
-
-    tabular = {
-        "age": 67, "gender": 1, "hr": 92, "sbp": 118, "dbp": 76,
-        "rr": 18, "spo2": 96, "temp": 98.9, "n_comorbidities": 3,
-        "n_meds": 5, "prior_admissions": 1,
-    }
-
-    top_features = model.get_shap_values(note, tabular=tabular, n=12)
-
-    assert isinstance(top_features, list)
-    assert len(top_features) > 0
-    for feature, score in top_features:
-        assert isinstance(feature, str)
-        assert isinstance(score, float)
+def test_baseline_shap_differs_from_tfidf_weights(trained_models):
+    note = trained_models["dataframe"]["note"].iloc[0]
+    for task in TASKS:
+        model = trained_models["baseline"][task]
+        weights = dict(model.get_top_features(note, n=1000))
+        shap_values = dict(model.get_shap_values(note, n=1000))
+        common = set(weights) & set(shap_values)
+        assert common
+        assert any(abs(weights[k] - shap_values[k]) > 1e-6 for k in common)
