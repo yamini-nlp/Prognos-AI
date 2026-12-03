@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { Loader2, Sparkles, ChevronDown, ChevronUp, Info } from 'lucide-react';
-import { api, Task, ModelType, PredictionResponse, TabularFeatures } from '../utils/api';
+import { api, Task, ModelType, ExplainMethod, PredictionResponse, TabularFeatures, ModelStatus } from '../utils/api';
 import { ResultsPanel } from '../components/ui/ResultsPanel';
 import { TabularInputs } from '../components/TabularInputs';
 import { Navbar } from '../components/Navbar';
@@ -14,9 +14,14 @@ const TASKS: { id: Task; label: string; desc: string }[] = [
 ];
 
 const MODELS: { id: ModelType; label: string; badge: string; note: string }[] = [
-  { id: 'groq', label: 'Groq LLM', badge: 'Recommended', note: 'No training needed' },
-  { id: 'baseline', label: 'TF-IDF Baseline', badge: 'Fast', note: 'Requires training' },
-  { id: 'hybrid', label: 'Hybrid', badge: 'Best Accuracy', note: 'Requires training' },
+  { id: 'groq', label: 'Groq LLM', badge: 'Hosted LLM', note: 'No training needed' },
+  { id: 'baseline', label: 'TF-IDF Baseline', badge: 'Text only', note: 'Requires training' },
+  { id: 'hybrid', label: 'Hybrid', badge: 'Text + vitals', note: 'Requires training' },
+];
+
+const EXPLAIN_METHODS: { id: ExplainMethod; label: string; hint: string }[] = [
+  { id: 'tfidf', label: 'TF-IDF × coefficient', hint: "Each word's raw contribution to the prediction." },
+  { id: 'shap', label: 'SHAP (vs. average note)', hint: "Each word's contribution relative to an average training note; words common to all notes cancel out." },
 ];
 
 const SPECIALTIES = ['Cardiology', 'Neurology', 'Orthopedics', 'Oncology', 'General Medicine'];
@@ -25,7 +30,7 @@ export default function PredictPage() {
   const router = useRouter();
   const [task, setTask] = useState<Task>('readmission');
   const [modelType, setModelType] = useState<ModelType>('groq');
-  const [explainMethod, setExplainMethod] = useState<'tfidf' | 'shap'>('tfidf');
+  const [explainMethod, setExplainMethod] = useState<ExplainMethod>('tfidf');
   const [note, setNote] = useState('');
   const [tabular, setTabular] = useState<TabularFeatures>({});
   const [showTabular, setShowTabular] = useState(false);
@@ -33,12 +38,26 @@ export default function PredictPage() {
   const [loadingSample, setLoadingSample] = useState<string | null>(null);
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [error, setError] = useState('');
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.health()
+      .then(r => { if (!cancelled) setModelStatus(r.model_status); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const queryTask = Array.isArray(router.query.task) ? router.query.task[0] : router.query.task;
     if (queryTask && TASKS.some(t => t.id === queryTask)) setTask(queryTask as Task);
   }, [router.query.task]);
+
+  const needsTraining =
+    (modelType === 'baseline' || modelType === 'hybrid') &&
+    modelStatus !== null &&
+    !modelStatus[task]?.[modelType];
 
   const loadSample = async (specialty: string) => {
     setLoadingSample(specialty);
@@ -48,7 +67,7 @@ export default function PredictPage() {
       setResult(null);
       setError('');
     } catch {
-      setError('Could not load sample. Is the backend running on port 8000?');
+      setError('Could not load a sample note. Check that the backend is reachable.');
     } finally {
       setLoadingSample(null);
     }
@@ -145,35 +164,40 @@ export default function PredictPage() {
                     </button>
                   ))}
                 </div>
-                {(modelType === 'baseline' || modelType === 'hybrid') && (
+                {needsTraining && (
                   <div className="flex items-center gap-2 mt-3 p-3 rounded-lg bg-warning-pale border border-amber-200">
                     <Info className="w-3.5 h-3.5 flex-shrink-0 text-warning" />
                     <p className="text-amber-800 text-xs">
-                      This model requires training. Go to the <button onClick={() => router.push('/train')} className="text-warning font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 rounded-sm">Train page</button> first.
+                      This model is not trained yet. Go to the <button onClick={() => router.push('/train')} className="text-warning font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 rounded-sm">Train page</button> first.
                     </p>
                   </div>
                 )}
                 {(modelType === 'baseline' || modelType === 'hybrid') && (
-                  <div className="mt-3">
+                  <div className="mt-4">
                     <p className="text-muted text-xs mb-2" id="explain-method-label">Explanation method</p>
-                    <div className="flex rounded-xl overflow-hidden border-[1.5px] border-border" role="radiogroup" aria-labelledby="explain-method-label">
-                      {([
-                        { id: 'tfidf', label: 'TF-IDF weights' },
-                        { id: 'shap', label: 'SHAP values' },
-                      ] as { id: 'tfidf' | 'shap'; label: string }[]).map(opt => (
+                    <div className="flex rounded-xl overflow-hidden border border-border" role="radiogroup" aria-labelledby="explain-method-label">
+                      {EXPLAIN_METHODS.map(m => (
                         <button
-                          key={opt.id}
+                          key={m.id}
                           type="button"
                           role="radio"
-                          aria-checked={explainMethod === opt.id}
-                          onClick={() => { setExplainMethod(opt.id); requestIdRef.current++; setLoading(false); setResult(null); }}
-                          className={`flex-1 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${explainMethod === opt.id ? 'bg-brand text-white' : 'bg-white text-muted'}`}
+                          aria-checked={explainMethod === m.id}
+                          onClick={() => { setExplainMethod(m.id); requestIdRef.current++; setLoading(false); setResult(null); }}
+                          className={`flex-1 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${explainMethod === m.id ? 'bg-brand text-white' : 'bg-white text-muted hover:bg-surface'}`}
                         >
-                          {opt.label}
+                          {m.label}
                         </button>
                       ))}
                     </div>
+                    <p className="text-clinical-400 text-[11.5px] mt-2">
+                      {EXPLAIN_METHODS.find(m => m.id === explainMethod)?.hint}
+                    </p>
                   </div>
+                )}
+                {modelType === 'hybrid' && Object.keys(tabular).length === 0 && (
+                  <p className="text-muted text-xs mt-3">
+                    No structured inputs entered: the Hybrid model will use default vitals. Open Structured Inputs below to set them.
+                  </p>
                 )}
               </div>
 
@@ -204,7 +228,7 @@ export default function PredictPage() {
                 <textarea
                   value={note}
                   onChange={e => { setNote(e.target.value); requestIdRef.current++; setLoading(false); setResult(null); setError(''); }}
-                  placeholder="Paste a clinical discharge note here, or click a specialty button above to load a realistic synthetic example..."
+                  placeholder="Paste a clinical discharge note here, or click a specialty button above to load a synthetic example..."
                   className="w-full h-[220px] rounded-xl px-4 py-3.5 text-[12.5px] leading-relaxed font-mono outline-none transition-all duration-150 resize-none bg-surface border-[1.5px] border-border text-gray-700 focus:bg-white focus:border-brand focus:ring-2 focus:ring-brand/10 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
                 />
               </div>
