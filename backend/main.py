@@ -13,6 +13,7 @@ import os
 from config import TASK_LABELS, TASKS, settings, warn_if_groq_key_missing
 from models import get_baseline, get_groq_model, get_hybrid, model_status
 from utils.explainability import build_explanation_payload, extract_tfidf_highlights
+from utils.linear_shap import ShapBackgroundMissing
 
 logging.basicConfig(level=logging.INFO)
 
@@ -55,6 +56,7 @@ class ExplainRequest(BaseModel):
     note: str = Field(..., max_length=8000)
     task: Literal["readmission", "los_band", "specialty"] = "readmission"
     model_type: Literal["baseline", "groq", "hybrid"] = "baseline"
+    tabular: Optional[Dict[str, float]] = None
     explain_method: Literal["tfidf", "shap"] = "tfidf"
 
 
@@ -166,7 +168,7 @@ async def predict(req: PredictRequest):
                 raise HTTPException(status_code=400, detail="Hybrid model is still training. Please wait ~60 seconds and try again.")
             pred, proba = model.predict(req.note, tabular=req.tabular)
             if req.explain_method == "shap":
-                top_features = model.get_shap_values(req.note, tabular=req.tabular, n=12)
+                top_features = model.get_shap_values(req.note, tabular=req.tabular)
             else:
                 top_features = model.get_feature_importances(req.note, tabular=req.tabular)
             explanation = build_explanation_payload(req.note, "hybrid", top_features=top_features)
@@ -192,6 +194,8 @@ async def predict(req: PredictRequest):
 
     except HTTPException:
         raise
+    except ShapBackgroundMissing as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
@@ -223,15 +227,17 @@ async def explain(req: ExplainRequest):
             if not model.is_trained:
                 raise HTTPException(status_code=400, detail="Model not trained.")
             if req.explain_method == "shap":
-                top_features = model.get_shap_values(req.note, n=20)
+                top_features = model.get_shap_values(req.note, n=20, tabular=req.tabular)
             else:
-                top_features = model.get_feature_importances(req.note)
+                top_features = model.get_feature_importances(req.note, n=20, tabular=req.tabular)
             spans = extract_tfidf_highlights(req.note, top_features)
             return {"task": req.task, "model_type": req.model_type, "token_spans": spans,
                     "top_features": [{"feature": f, "score": s} for f, s in top_features]}
 
     except HTTPException:
         raise
+    except ShapBackgroundMissing as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
