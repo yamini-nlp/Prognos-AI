@@ -26,6 +26,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
+    allow_origin_regex=settings.allowed_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -132,7 +133,15 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy", "model_status": model_status()}
+    try:
+        status = model_status()
+    except Exception:
+        traceback.print_exc()
+        status = {
+            task: {"baseline": False, "groq": False, "hybrid": False}
+            for task in TASKS
+        }
+    return {"status": "healthy", "model_status": status}
 
 
 @app.post("/predict", response_model=PredictionResponse)
