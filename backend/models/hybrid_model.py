@@ -150,7 +150,9 @@ class HybridModel:
         result["n_text"] = int(X_text.shape[1])
         return result
 
-    def _scores(self, text: str, tabular: Optional[dict], method: str):
+    def _scores(
+        self, text: str, tabular: Optional[dict], method: str
+    ) -> Tuple[List[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         self._ensure_loaded()
         assert self.clf is not None and self.tfidf is not None and self.scaler is not None
         feature_names = [str(f) for f in self.tfidf.get_feature_names_out()]
@@ -159,14 +161,22 @@ class HybridModel:
         x_text = X_text.toarray()[0]
         tab_raw = self.scaler.inverse_transform(X_tab)[0]
         if method == "shap":
-            values = self.shap_decomposition(text, tabular)["values"]
+            values = np.asarray(self.shap_decomposition(text, tabular)["values"], dtype=np.float64)
         else:
             pred_class = int(self.clf.predict(X)[0])
             coef, _ = class_coefficients(self.clf, pred_class)
             values = coef * np.concatenate([x_text, X_tab[0]])
         return feature_names, x_text, values[:n_text], values[n_text:], tab_raw
 
-    def _rank(self, feature_names, x_text, text_scores, tab_scores, tab_raw, n: int) -> List[Tuple[str, float]]:
+    def _rank(
+        self,
+        feature_names: List[str],
+        x_text: np.ndarray,
+        text_scores: np.ndarray,
+        tab_scores: np.ndarray,
+        tab_raw: np.ndarray,
+        n: int,
+    ) -> List[Tuple[str, float]]:
         text_candidates = [
             (feature_names[i], float(text_scores[i]))
             for i in np.nonzero(x_text)[0]
@@ -186,11 +196,15 @@ class HybridModel:
         text_top = sorted(text_candidates, key=lambda p: abs(p[1]), reverse=True)[: n - len(vitals_top)]
         return sorted(text_top + vitals_top, key=lambda p: abs(p[1]), reverse=True)
 
+    def _explain(self, text: str, n: int, tabular: Optional[dict], method: str) -> List[Tuple[str, float]]:
+        feature_names, x_text, text_scores, tab_scores, tab_raw = self._scores(text, tabular, method)
+        return self._rank(feature_names, x_text, text_scores, tab_scores, tab_raw, n)
+
     def get_feature_importances(self, text: str, n: int = 12, tabular: Optional[dict] = None) -> List[Tuple[str, float]]:
-        return self._rank(*self._scores(text, tabular, "tfidf"), n)
+        return self._explain(text, n, tabular, "tfidf")
 
     def get_shap_values(self, text: str, n: int = 12, tabular: Optional[dict] = None) -> List[Tuple[str, float]]:
-        return self._rank(*self._scores(text, tabular, "shap"), n)
+        return self._explain(text, n, tabular, "shap")
 
     def save(self):
         MODEL_DIR.mkdir(exist_ok=True)
