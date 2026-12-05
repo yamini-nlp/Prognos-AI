@@ -59,9 +59,9 @@ def extract_tfidf_highlights(text: str, top_features: List[Tuple[str, float]]) -
             score = feature_map[clean]
             direction = "positive" if feature_signs.get(clean, True) else "negative"
         else:
-            for feat in feature_map:
+            for feat, weight in feature_map.items():
                 if " " not in feat and len(feat) > 3 and clean.startswith(feat[:4]):
-                    score = feature_map[feat] * 0.6
+                    score = weight * 0.6
                     direction = "positive" if feature_signs.get(feat, True) else "negative"
                     break
 
@@ -99,7 +99,11 @@ def build_explanation_payload(
             {
                 "phrase": feat,
                 "score": min(abs(score) / max(max_s, 0.0001), 1.0),
-                "explanation": "High TF-IDF weight in this prediction context",
+                "explanation": (
+                    "Structured vitals or demographics contribution"
+                    if feat.startswith("vitals: ")
+                    else "Text feature contribution to this prediction"
+                ),
             }
             for feat, score in top_features[:8]
         ]
