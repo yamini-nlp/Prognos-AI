@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     data_dir: str = "./data"
     env: str = "development"
     auto_train: bool = False
-    allowed_origins: str = "http://localhost:3000"
+    allowed_origins: str = "http://localhost:3000,https://prognos-ai-five.vercel.app"
+    allowed_origin_regex: str = r"https://.*\.vercel\.app"
 
     model_config = {"env_file": str(BASE_DIR / ".env"), "extra": "ignore", "protected_namespaces": ("settings_",)}
 
@@ -25,7 +26,11 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins_list(self) -> list[str]:
-        return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+        origins = [origin.strip().rstrip("/") for origin in self.allowed_origins.split(",") if origin.strip()]
+        for default_origin in ("http://localhost:3000", "https://prognos-ai-five.vercel.app"):
+            if default_origin not in origins:
+                origins.append(default_origin)
+        return origins
 
 
 settings = Settings()
