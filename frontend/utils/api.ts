@@ -1,6 +1,6 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const DEFAULT_TIMEOUT_MS = 60000;
-const HEALTH_TIMEOUT_MS = 15000;
+const HEALTH_TIMEOUT_MS = 30000;
 
 export type Task = 'readmission' | 'los_band' | 'specialty';
 export type ModelType = 'baseline' | 'groq' | 'hybrid';
@@ -53,9 +53,9 @@ async function request<T>(path: string, options?: RequestInit, timeoutMs: number
     });
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
-      throw new Error('Request timed out');
+      throw new Error('Request timed out while waiting for the API');
     }
-    throw new Error('Could not reach the API');
+    throw new Error('Could not reach the API (server asleep, offline, or blocked by CORS)');
   } finally {
     clearTimeout(timer);
   }
