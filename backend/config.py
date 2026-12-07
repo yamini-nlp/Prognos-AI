@@ -65,4 +65,4 @@ def warn_if_groq_key_missing() -> None:
         logger.warning(
             "GROQ_API_KEY is not set. Copy backend/.env.example to backend/.env and add your key. "
             "Baseline and hybrid predictions will still work; groq model_type requests will fail."
-        )
+        )      
