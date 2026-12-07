@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     env: str = "development"
     auto_train: bool = False
     allowed_origins: str = "http://localhost:3000"
+    allowed_origin_regex: str | None = None
 
     model_config = {"env_file": str(BASE_DIR / ".env"), "extra": "ignore", "protected_namespaces": ("settings_",)}
 
