@@ -1,133 +1,58 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { Loader2, CheckCircle2, Circle, RefreshCw, ArrowRight, AlertTriangle } from 'lucide-react';
-import { api, ModelStatus } from '../utils/api';
+import { Loader2, CheckCircle2, ArrowRight, AlertTriangle } from 'lucide-react';
+import { api } from '../utils/api';
 import { Navbar } from '../components/Navbar';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-const TASK_LABELS: Record<string, string> = {
-  readmission: 'Readmission Risk',
-  los_band: 'Length of Stay',
-  specialty: 'Medical Specialty',
-};
-
-const MODEL_DESCRIPTIONS = [
+const MODELS = [
   {
-    name: 'Baseline (×3 tasks)',
-    detail: 'TF-IDF (up to 20k features, 1–3-grams) + class-balanced Logistic Regression',
-    time: 'Seconds',
+    name: 'TF-IDF Baseline',
+    tag: 'Needs training',
+    detail: 'Text only. TF-IDF features (up to 20k, 1–3-grams) into class-balanced logistic regression, one model per task.',
   },
   {
-    name: 'Hybrid (×3 tasks)',
-    detail: 'TF-IDF (up to 15k features) concatenated with 18 engineered vitals/demographic features',
-    time: 'Seconds',
+    name: 'Hybrid',
+    tag: 'Needs training',
+    detail: 'Text plus vitals. TF-IDF features (up to 15k) concatenated with 18 engineered vitals and demographic features into class-balanced logistic regression, one model per task.',
   },
   {
     name: 'Groq LLM',
-    detail: 'Hosted GPT-OSS 120B via the Groq API; there is no training step',
-    time: 'No training',
+    tag: 'No training',
+    detail: 'Hosted GPT-OSS 120B through the Groq API. It works as soon as the server has a Groq API key; there is nothing to train.',
   },
 ];
 
-type StatusState = 'loading' | 'ready' | 'error';
-
-const MAX_STATUS_ATTEMPTS = 30;
-const STATUS_RETRY_MS = 6000;
-const MAX_POLLS = 60;
-
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const STEPS = [
+  'Choose how many synthetic notes to generate. 1,200 is the default and the size used for the reported results.',
+  'Click Train All Models. Training starts in the background on the server and builds 6 models: baseline and hybrid for each of the 3 tasks.',
+  'Wait about 1 minute. It takes a few seconds on a laptop, but the hosted server can be slower. This page does not update on its own.',
+  'Open Predict, choose TF-IDF Baseline or Hybrid, and run a prediction. If it says the model is still training, wait 30 more seconds and try again.',
+];
 
 export default function TrainPage() {
   const router = useRouter();
-  const [status, setStatus] = useState<ModelStatus | null>(null);
-  const [statusState, setStatusState] = useState<StatusState>('loading');
-  const [statusError, setStatusError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const [reloadKey, setReloadKey] = useState(0);
   const [training, setTraining] = useState(false);
   const [nSamples, setNSamples] = useState(1200);
   const [forceRegenerate, setForceRegenerate] = useState(false);
-  const [message, setMessage] = useState('');
+  const [started, setStarted] = useState(false);
   const [trainError, setTrainError] = useState('');
-  const [pollSession, setPollSession] = useState(0);
-  const [origin, setOrigin] = useState('');
-  const hasStatus = useRef(false);
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
-
-  const fetchStatus = useCallback(async (): Promise<boolean> => {
-    try {
-      const data = await api.health();
-      hasStatus.current = true;
-      setStatus(data.model_status);
-      setStatusState('ready');
-      setStatusError('');
-      return true;
-    } catch (e) {
-      setStatusError(e instanceof Error ? e.message : 'Request failed');
-      return false;
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      if (hasStatus.current) {
-        await fetchStatus();
-        return;
-      }
-      setStatusState('loading');
-      for (let i = 1; i <= MAX_STATUS_ATTEMPTS; i++) {
-        if (cancelled) return;
-        setAttempt(i);
-        if (await fetchStatus()) return;
-        if (i < MAX_STATUS_ATTEMPTS) await sleep(STATUS_RETRY_MS);
-      }
-      if (!cancelled) setStatusState('error');
-    };
-    run();
-    return () => { cancelled = true; };
-  }, [fetchStatus, reloadKey]);
-
-  useEffect(() => {
-    if (pollSession === 0) return;
-    let polls = 0;
-    const interval = setInterval(() => {
-      polls += 1;
-      if (polls > MAX_POLLS) {
-        clearInterval(interval);
-        return;
-      }
-      fetchStatus();
-    }, 3000);
-    return () => clearInterval(interval);
-  }, [pollSession, fetchStatus]);
-
-  const handleRefresh = () => {
-    if (!hasStatus.current) setStatusState('loading');
-    setReloadKey(k => k + 1);
-  };
 
   const handleTrain = async () => {
     setTraining(true);
-    setMessage('');
+    setStarted(false);
     setTrainError('');
     try {
       await api.train({ n_samples: nSamples, force_regenerate: forceRegenerate });
-      setMessage('Training started in the background. This page checks status every 3 seconds for up to 3 minutes; use Refresh afterwards.');
-      setPollSession(n => n + 1);
+      setStarted(true);
     } catch (e) {
       setTrainError(e instanceof Error ? e.message : 'Could not start training.');
     } finally {
       setTraining(false);
     }
   };
-
-  const allTrained = status && Object.values(status).every(s => s.baseline && s.hybrid);
 
   return (
     <>
@@ -148,114 +73,22 @@ export default function TrainPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 space-y-5">
 
-              {message && (
-                <div className="rounded-xl px-4 py-3.5 flex items-start gap-3 bg-success-pale border border-emerald-200" role="status">
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5 text-success" />
-                  <p className="text-emerald-800 text-[13px]">{message}</p>
-                </div>
-              )}
-
-              {trainError && (
-                <div className="rounded-xl px-4 py-3.5 flex items-start gap-3 bg-danger-pale border border-rose-200" role="alert">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-danger" />
-                  <p className="text-rose-800 text-[13px]">{trainError}</p>
-                </div>
-              )}
-
               <div className="card p-5">
-                <div className="flex items-center justify-between mb-5">
-                  <div>
-                    <p className="section-label mb-1">Current Status</p>
-                    <p className="card-heading">Model Availability</p>
-                  </div>
-                  <button onClick={handleRefresh} className="btn-secondary flex items-center gap-1.5 text-xs px-3 py-1.5">
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Refresh
-                  </button>
-                </div>
-
-                {status ? (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {Object.entries(status).map(([task, s]) => (
-                        <div key={task} className="rounded-xl p-4 bg-surface border border-border">
-                          <p className="text-gray-700 font-semibold text-[13px] mb-2.5 capitalize">
-                            {TASK_LABELS[task] || task}
-                          </p>
-                          <div className="space-y-2">
-                            {Object.entries(s).map(([model, ready]) => (
-                              <div key={model} className="flex items-center justify-between">
-                                <span className="text-muted text-[12.5px] capitalize">{model}</span>
-                                <div className="status-badge" role="status" aria-label={ready ? `${model} model is ready` : `${model} model is untrained`}>
-                                  {ready
-                                    ? <CheckCircle2 className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-                                    : <Circle className="w-3.5 h-3.5 text-gray-300" aria-hidden="true" />}
-                                  <span className={ready ? 'status-text-ready' : 'status-text-pending'}>
-                                    {ready ? 'Ready' : 'Untrained'}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    {statusError && (
-                      <p className="text-muted text-[12px] mt-3">Last refresh failed: {statusError}</p>
-                    )}
-                  </>
-                ) : statusState === 'error' ? (
-                  <div className="rounded-xl p-4 bg-danger-pale border border-rose-200 flex items-start gap-3" role="alert">
-                    <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-danger" />
-                    <div>
-                      <p className="text-rose-800 text-[13px] font-semibold">Could not load model status</p>
-                      <p className="text-rose-800 text-[12.5px] mt-1">{statusError || 'Request failed'}</p>
-                      <p className="text-rose-800 text-[12px] mt-2 font-mono break-all">
-                        Calling {API_URL}/health
-                      </p>
-                      {origin && (
-                        <p className="text-rose-800 text-[12px] mt-1 font-mono break-all">
-                          This page's origin: {origin}
-                        </p>
-                      )}
-                      <p className="text-rose-800 text-[12.5px] mt-3">
-                        <a
-                          href={`${API_URL}/health`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline font-semibold"
-                        >
-                          Open the health URL in a new tab
-                        </a>
-                      </p>
-                      <p className="text-rose-800 text-[12.5px] mt-2 leading-relaxed">
-                        If that tab shows JSON containing "healthy", the backend is running and the browser is blocking the request: add this page's origin to ALLOWED_ORIGINS on the backend. If it shows an error or a loading page, the backend is asleep or has crashed. If the address cannot be found, NEXT_PUBLIC_API_URL points to the wrong place.
-                      </p>
-                      <button onClick={handleRefresh} className="btn-secondary text-xs px-3 py-1.5 mt-3">
-                        Try again
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 py-4 text-clinical-400">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span className="text-[13px]">
-                      Checking status... attempt {attempt} of {MAX_STATUS_ATTEMPTS}. If the backend was idle, waking it can take a few minutes.
-                    </span>
-                  </div>
-                )}
-
-                {allTrained && (
-                  <div className="mt-4 flex items-center justify-between p-4 rounded-xl bg-success-pale border border-emerald-200">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-success" />
-                      <span className="text-emerald-800 text-[13px] font-semibold">All models trained and ready</span>
-                    </div>
-                    <button onClick={() => router.push('/predict')} className="btn-primary text-xs px-3.5 py-1.5">
-                      Go to Predict <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
+                <p className="section-label mb-1">Instructions</p>
+                <p className="card-heading mb-4">How to train</p>
+                <ol className="space-y-3">
+                  {STEPS.map((step, i) => (
+                    <li key={step} className="flex items-start gap-3">
+                      <span className="w-6 h-6 rounded-full bg-brand-pale text-brand text-xs font-bold flex items-center justify-center flex-shrink-0">
+                        {i + 1}
+                      </span>
+                      <p className="text-gray-700 text-[13px] leading-relaxed">{step}</p>
+                    </li>
+                  ))}
+                </ol>
+                <p className="text-muted text-xs leading-relaxed mt-4">
+                  The hosted server's storage is cleared whenever it redeploys, so if Predict says a model is not trained, come back here and train again.
+                </p>
               </div>
 
               <div className="card p-5">
@@ -313,32 +146,48 @@ export default function TrainPage() {
                     <>Train All Models (6 total)</>
                   )}
                 </button>
+
+                {started && (
+                  <div className="mt-4 rounded-xl px-4 py-3.5 flex items-center justify-between gap-3 bg-success-pale border border-emerald-200" role="status">
+                    <div className="flex items-start gap-3">
+                      <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5 text-success" />
+                      <p className="text-emerald-800 text-[13px]">
+                        Training started. Wait about 1 minute, then open Predict.
+                      </p>
+                    </div>
+                    <button onClick={() => router.push('/predict')} className="btn-primary text-xs px-3.5 py-1.5 flex-shrink-0">
+                      Go to Predict <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {trainError && (
+                  <div className="mt-4 rounded-xl px-4 py-3.5 flex items-start gap-3 bg-danger-pale border border-rose-200" role="alert">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-danger" />
+                    <div>
+                      <p className="text-rose-800 text-[13px] font-semibold">Could not start training</p>
+                      <p className="text-rose-800 text-[12.5px] mt-1">{trainError}</p>
+                      <p className="text-rose-800 text-[12px] mt-2 font-mono break-all">Calling {API_URL}/train</p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="space-y-4">
               <div className="card p-5">
-                <p className="section-label mb-4">What Gets Trained</p>
+                <p className="section-label mb-4">Models</p>
                 <div className="space-y-4">
-                  {MODEL_DESCRIPTIONS.map(m => (
+                  {MODELS.map(m => (
                     <div key={m.name} className="pb-4 border-b border-clinical-100">
                       <div className="flex items-center justify-between mb-1.5">
                         <p className="text-ink font-semibold text-[13px]">{m.name}</p>
-                        <span className="tag tag-gray text-[11px]">{m.time}</span>
+                        <span className="tag tag-gray text-[11px]">{m.tag}</span>
                       </div>
                       <p className="text-muted text-xs leading-relaxed">{m.detail}</p>
                     </div>
                   ))}
                 </div>
-              </div>
-
-              <div className="card p-5 bg-brand-pale border border-brand-border">
-                <p className="text-brand font-bold text-[13px] mb-1.5">
-                  <span aria-hidden="true">💡</span> Quick Start Tip
-                </p>
-                <p className="text-brand-light text-[12.5px] leading-relaxed">
-                  The Groq model needs no training. Train the Baseline and Hybrid models to compare them against it.
-                </p>
               </div>
             </div>
           </div>
