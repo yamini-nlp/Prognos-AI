@@ -7,6 +7,11 @@ logger = logging.getLogger("prognosai.config")
 
 BASE_DIR = Path(__file__).resolve().parent
 
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://localhost:3000",
+    "https://prognos-ai-five.vercel.app",
+]
+
 
 class Settings(BaseSettings):
     groq_api_key: str = ""
@@ -15,8 +20,7 @@ class Settings(BaseSettings):
     data_dir: str = "./data"
     env: str = "development"
     auto_train: bool = False
-    allowed_origins: str = "http://localhost:3000,https://prognos-ai-five.vercel.app"
-    allowed_origin_regex: str = r"https://.*\.vercel\.app"
+    allowed_origins: str = "http://localhost:3000"
 
     model_config = {"env_file": str(BASE_DIR / ".env"), "extra": "ignore", "protected_namespaces": ("settings_",)}
 
@@ -26,11 +30,12 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins_list(self) -> list[str]:
-        origins = [origin.strip().rstrip("/") for origin in self.allowed_origins.split(",") if origin.strip()]
-        for default_origin in ("http://localhost:3000", "https://prognos-ai-five.vercel.app"):
-            if default_origin not in origins:
-                origins.append(default_origin)
-        return origins
+        configured = [origin.strip().rstrip("/") for origin in self.allowed_origins.split(",") if origin.strip()]
+        merged: list[str] = []
+        for origin in DEFAULT_ALLOWED_ORIGINS + configured:
+            if origin not in merged:
+                merged.append(origin)
+        return merged
 
 
 settings = Settings()
