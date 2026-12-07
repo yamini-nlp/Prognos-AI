@@ -87,7 +87,7 @@ export default function TrainPage() {
                   ))}
                 </ol>
                 <p className="text-muted text-xs leading-relaxed mt-4">
-                  The hosted server's storage is cleared whenever it redeploys, so if Predict says a model is not trained, come back here and train again.
+                  Storage on the hosted server is cleared whenever it redeploys, so if Predict says a model is not trained, come back here and train again.
                 </p>
               </div>
 
