@@ -33,8 +33,8 @@ const MODEL_DESCRIPTIONS = [
 
 type StatusState = 'loading' | 'ready' | 'error';
 
-const MAX_STATUS_ATTEMPTS = 12;
-const STATUS_RETRY_MS = 5000;
+const MAX_STATUS_ATTEMPTS = 30;
+const STATUS_RETRY_MS = 6000;
 const MAX_POLLS = 60;
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -52,7 +52,12 @@ export default function TrainPage() {
   const [message, setMessage] = useState('');
   const [trainError, setTrainError] = useState('');
   const [pollSession, setPollSession] = useState(0);
+  const [origin, setOrigin] = useState('');
   const hasStatus = useRef(false);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   const fetchStatus = useCallback(async (): Promise<boolean> => {
     try {
@@ -204,11 +209,27 @@ export default function TrainPage() {
                     <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-danger" />
                     <div>
                       <p className="text-rose-800 text-[13px] font-semibold">Could not load model status</p>
-                      <p className="text-rose-800 text-[12.5px] mt-1">
-                        {statusError || 'Request failed'}. If the backend was idle, it can take a minute to wake up.
-                      </p>
-                      <p className="text-rose-800 text-[12px] mt-1 font-mono break-all">
+                      <p className="text-rose-800 text-[12.5px] mt-1">{statusError || 'Request failed'}</p>
+                      <p className="text-rose-800 text-[12px] mt-2 font-mono break-all">
                         Calling {API_URL}/health
+                      </p>
+                      {origin && (
+                        <p className="text-rose-800 text-[12px] mt-1 font-mono break-all">
+                          This page's origin: {origin}
+                        </p>
+                      )}
+                      <p className="text-rose-800 text-[12.5px] mt-3">
+                        <a
+                          href={`${API_URL}/health`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline font-semibold"
+                        >
+                          Open the health URL in a new tab
+                        </a>
+                      </p>
+                      <p className="text-rose-800 text-[12.5px] mt-2 leading-relaxed">
+                        If that tab shows JSON containing "healthy", the backend is running and the browser is blocking the request: add this page's origin to ALLOWED_ORIGINS on the backend. If it shows an error or a loading page, the backend is asleep or has crashed. If the address cannot be found, NEXT_PUBLIC_API_URL points to the wrong place.
                       </p>
                       <button onClick={handleRefresh} className="btn-secondary text-xs px-3 py-1.5 mt-3">
                         Try again
@@ -219,7 +240,7 @@ export default function TrainPage() {
                   <div className="flex items-center gap-2 py-4 text-clinical-400">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span className="text-[13px]">
-                      Checking status... attempt {attempt} of {MAX_STATUS_ATTEMPTS}. If the backend was idle, waking it can take a minute.
+                      Checking status... attempt {attempt} of {MAX_STATUS_ATTEMPTS}. If the backend was idle, waking it can take a few minutes.
                     </span>
                   </div>
                 )}
