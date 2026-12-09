@@ -1,272 +1,186 @@
-# 🏥 Prognos AI
-
-Clinical outcome prediction from discharge notes — a full-stack system that predicts 30-day readmission risk, length-of-stay band, and medical specialty from unstructured clinical text, comparing three model architectures (TF-IDF baseline, hybrid text+vitals fusion, and a prompted LLM) with built-in explainability for every prediction.
-
-**Live Demo:** https://prognos-ai-five.vercel.app
-
-**Repository:** https://github.com/yamini-nlp/Prognos-AI
-
-[![Stack](https://img.shields.io/badge/Stack-FastAPI%20%7C%20Next.js-blue?style=flat-square)](https://github.com/yamini-nlp/Prognos-AI)
-[![Models](https://img.shields.io/badge/Models-TF--IDF%20%7C%20Hybrid%20%7C%20Groq%20LLM-orange?style=flat-square)](https://github.com/yamini-nlp/Prognos-AI)
-[![CI](https://github.com/yamini-nlp/Prognos-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/yamini-nlp/Prognos-AI/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/Python-3.11-green?style=flat-square)](https://github.com/yamini-nlp/Prognos-AI)
-[![Status](https://img.shields.io/badge/Status-Deployed-brightgreen?style=flat-square)](https://prognos-ai-five.vercel.app)
-
----
-
-### 💡 Motivation
-
-Discharge notes contain most of the signal clinicians use to judge how a patient will fare after leaving hospital, but that signal is locked in free text. Structured EHR fields (vitals, comorbidity counts, prior admissions) capture only part of the picture. This project tests whether combining note text with structured features improves prediction over either alone, and whether a general-purpose LLM prompted directly on the note can compete with models trained specifically for the task — while keeping every prediction traceable back to the phrases and features that produced it.
-
----
-
-### 🧭 Overview
-
-A user pastes a clinical discharge note (or loads a synthetic sample) and selects one of three prediction tasks and one of three models. The system returns a class prediction, a confidence score, and an explanation — either TF-IDF/SHAP-derived feature weights with the source text highlighted, or an LLM-generated rationale with extracted risk and protective factors.
-
-**Tasks**
-- **Readmission Risk** — binary, 30-day readmission
-- **Length of Stay** — 3-class band (short / medium / long)
-- **Medical Specialty** — 5-class classification (Cardiology, Neurology, Orthopedics, Oncology, General Medicine)
-
-**Models**
-- **Baseline** — TF-IDF + Logistic Regression, text only
-- **Hybrid** — TF-IDF + 18 engineered vitals/demographic features, fused via sparse matrix concatenation
-- **Groq LLM** — Llama 3.3 70B (`llama-3.3-70b-versatile`), prompted directly on the note, no training required
-
----
-
-### 🎯 Problem Statement
-
-Clinical NLP systems are usually evaluated on a single model and a single data type. This project instead runs the same three tasks through three architecturally different approaches on the same input, to surface where text-only models plateau, where structured features add value, and where a prompted LLM's zero-shot reasoning either matches or fails to match a model trained on task-specific data — with explainability treated as a requirement for every model, not an afterthought for the interpretable ones.
-
----
-
-### 🏗️ Architecture
-
-**Pipeline A — Baseline (TF-IDF)**
-```
-Clinical note
-    │
-    ├─► Preprocessing: lowercase → tokenize → stopword removal → lemmatize
-    ├─► TF-IDF vectorizer (20k features, trigrams, min_df=2, max_df=0.95)
-    ├─► Logistic Regression (class-balanced, lbfgs)
-    └─► Prediction + coefficient-weighted or SHAP LinearExplainer feature importances
-```
-
-**Pipeline B — Hybrid (Text + Vitals Fusion)**
-```
-Clinical note + structured vitals/demographics
-    │
-    ├─► Text branch: same preprocessing → TF-IDF (15k features, bigrams)
-    ├─► Tabular branch: 18 engineered features → StandardScaler
-    ├─► Sparse hstack fusion of both feature sets
-    ├─► Logistic Regression (class-balanced, lbfgs)
-    └─► Prediction + coefficient-weighted or SHAP LinearExplainer feature importances
-```
-
-**Pipeline C — Groq LLM**
-```
-Clinical note
-    │
-    ├─► Task-specific system prompt (JSON-structured output contract)
-    ├─► Groq API call (Llama 3.3 70B)
-    ├─► Parse prediction, confidence, reasoning, risk/protective factors
-    └─► Separate explain() call → key phrases with importance scores, text-span highlighting
-```
-
----
-
-### ⚙️ Model Architecture
-
-| Component | Baseline | Hybrid |
-|---|---|---|
-| Text features | TF-IDF, 20k features, trigrams | TF-IDF, 15k features, bigrams |
-| Structured features | None | 18 features: 11 raw (age, gender, HR, SBP, DBP, RR, SpO₂, temp, comorbidity count, medication count, prior admissions) + 7 derived (pulse pressure, shock index, elderly flag, tachycardic/hypotensive/hypoxic/tachypneic flags) |
-| Classifier | Logistic Regression, class-balanced | Logistic Regression, class-balanced |
-| Explainability | TF-IDF × coefficient weighting or SHAP `LinearExplainer` | Same, restricted to the text-feature coefficient slice |
-
-**Groq LLM:** no training step; inference via prompted JSON output, parsed and validated at the API layer. Confidence is self-reported by the model and redistributed across classes to form a probability vector.
-
----
-
-### 📋 Dataset
-
-Synthetic clinical notes are generated per-request via a templated generator covering 5 specialties. Labels (readmission, length-of-stay band, specialty) and note-embedded vitals are derived from a shared per-patient severity score, so note content and structured features stay internally consistent for a given synthetic patient. Dataset size is configurable at training time (200–5,000 samples); the training endpoint regenerates the dataset automatically if the cached CSV's row count doesn't match the requested size.
-
-**Preprocessing (all models):** lowercase → tokenize → stopword removal → lemmatization (NLTK: `punkt`, `stopwords`, `wordnet`).
-
----
-
-### 📊 Findings
-
-Training run on 1,200 synthetic samples (80/20 split):
-
-| Task | Baseline Accuracy | Baseline F1 | Hybrid Accuracy | Hybrid F1 |
-|---|---|---|---|---|
-| Readmission (binary) | 0.533 | 0.541 | 0.554 | 0.537 |
-| Length of Stay (3-class) | 0.383 | 0.399 | 0.383 | 0.401 |
-| Specialty (5-class) | 1.000 | 1.000 | 1.000 | 1.000 |
-
-Readmission and length-of-stay accuracy sit close to chance (0.50 and 0.33 respectively), and the hybrid model's structured features produce only a marginal improvement over text alone. Specialty classification is solved perfectly by both models — the most likely explanation is that the synthetic note generator embeds specialty-identifying vocabulary directly in the templated text (each specialty uses one fixed template), making it a near-trivial classification task rather than evidence that the pipeline generalizes to hard cases. These results reflect the synthetic dataset's structure, not real clinical note performance, and are reported here rather than a stronger cherry-picked number.
-
-**Scope:** these are the numbers from one training configuration on synthetic data; no evaluation against real clinical notes or an external benchmark has been performed.
-
----
-
-### ⚙️ Key Design Decisions
-
-| Component | Choice | Rationale |
-|---|---|---|
-| Text model | TF-IDF + Logistic Regression | Fast to train, coefficients are directly interpretable, no GPU required |
-| Feature fusion | Sparse `hstack` of TF-IDF and scaled tabular features | Keeps both feature types in one linear model without a separate fusion architecture |
-| Explainability | SHAP `LinearExplainer` as an alternative to raw coefficient weighting | Coefficient × TF-IDF weighting is fast but conflates rarity with importance; SHAP gives an alternative, theoretically grounded attribution the user can toggle to |
-| Zero-shot comparison | Groq Llama 3.3 70B via structured JSON prompting | Tests whether a general-purpose model can compete with trained models without task-specific data, at zero training cost |
-| Model registry | In-memory cache cleared on retrain | Avoids reloading a `.pkl` from disk on every request while still picking up freshly trained models |
-| Containerization | Multi-stage Docker builds, non-root users, Compose orchestration | Reproducible local environment separate from the Render/Vercel production path |
-| CI | GitHub Actions: ruff + mypy + pytest (backend), ESLint + tsc + Jest + build (frontend) | Catches lint, type, and regression errors on every push without manual verification |
-
----
-
-### 🛠️ Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | FastAPI, Python 3.11 |
-| ML | scikit-learn (TF-IDF, Logistic Regression), SHAP, NLTK |
-| LLM | Groq API (Llama 3.3 70B) |
-| Frontend | Next.js 14, TypeScript, Tailwind CSS |
-| Charts | Recharts |
-| Testing | pytest + pytest-cov (backend, 39 tests, all passing); Jest + Testing Library (frontend, 16 tests, all passing) |
-| Linting/Types | ruff, mypy (backend); ESLint, tsc (frontend) |
-| CI/CD | GitHub Actions (lint, type-check, test on every push) |
-| Containerization | Docker (multi-stage), Docker Compose |
-| Deployment | Render (backend), Vercel (frontend) |
-
----
-
-### 🔒 Security
-
-- CORS restricted to an explicit allowed-origins list, not wildcarded, in production.
-- Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) applied via middleware on every response.
-- Groq API key loaded from environment variables (`.env`, not committed); a startup check warns if it's missing.
-- Docker images run as non-root users in both backend and frontend containers.
-- No patient data is used or stored — all clinical notes are synthetically generated at runtime.
-
----
-
-### ⚠️ Limitations
-
-- **Synthetic data only** — no validation against real clinical notes or an external clinical dataset; reported accuracy reflects the synthetic generator's structure, not real-world performance.
-- **Readmission and length-of-stay accuracy are near chance** — the linear models are not extracting a strong signal for these two tasks on the current synthetic dataset.
-- **Specialty classification is likely trivial** — near-certain vocabulary leakage in the note generator (one fixed template per specialty), not a validated hard-classification result.
-- **Groq LLM confidence is self-reported** — the model's stated confidence is not calibrated against actual accuracy.
-- **SHAP explainability is linear-only** — `LinearExplainer` is exact for the logistic regression models used here but wouldn't extend to a non-linear model without re-implementation.
-- **No persistent database** — trained models are `.pkl` files on disk; there is no experiment tracking or versioning beyond the current saved model per task/type.
-- **Render free-tier cold starts** — the backend spins down when idle, adding latency to the first request after inactivity.
-
----
-
-### 🔭 Future Work
-
-- Validate against a real or de-identified clinical dataset instead of synthetic notes only
-- Calibrate Groq LLM confidence scores against measured accuracy
-- Add cross-validation and hyperparameter search instead of a single train/validation split
-- Track experiments and model versions instead of overwriting the saved `.pkl` per task
-- Extend SHAP support to non-linear models if a tree-based or neural classifier is added
-- Add authentication and rate-limiting before any multi-user deployment
-
----
-
-### 🚀 Local Setup
-
-**Prerequisites:** Python 3.11.9, Node.js 20, a Groq API key
-
-**1. Clone**
-```bash
-git clone https://github.com/yamini-nlp/Prognos-AI.git
-cd Prognos-AI
-```
-
-**2. Backend**
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate    # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env         # add your GROQ_API_KEY
-uvicorn main:app --reload --port 8000
-```
-
-**3. Frontend**
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Visit `http://localhost:3000`
-
----
-
-### 🐳 Run with Docker
-
-```bash
-cp backend/.env.example backend/.env   # add your GROQ_API_KEY
-docker compose up --build
-```
-
-Frontend at `http://localhost:3000`, API at `http://localhost:8000`.
-
----
-
-### 📁 Repository Structure
-
-```
-Prognos-AI/
-├── backend/
-│   ├── main.py                     # FastAPI app, routes, CORS, security headers
-│   ├── config.py                   # Settings, task labels, model directory config
-│   ├── models/
-│   │   ├── baseline_model.py       # TF-IDF + Logistic Regression
-│   │   ├── hybrid_model.py         # TF-IDF + tabular fusion
-│   │   └── groq_model.py           # Groq LLM prompting and parsing
-│   ├── training/
-│   │   └── train.py                # Trains baseline + hybrid for all tasks
-│   ├── data/
-│   │   └── synthetic_generator.py  # Synthetic clinical note + vitals generator
-│   ├── utils/
-│   │   ├── text_processing.py      # Preprocessing, NLTK pipeline
-│   │   ├── feature_engineering.py  # Tabular feature construction
-│   │   ├── metrics.py              # Accuracy, F1, per-class metrics
-│   │   └── explainability.py       # Token highlighting, explanation payloads
-│   ├── tests/                      # pytest suite (39 tests)
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   └── render.yaml
-├── frontend/
-│   ├── pages/
-│   │   ├── index.tsx                # Dashboard
-│   │   ├── predict.tsx              # Prediction console
-│   │   └── train.tsx                # Model training UI
-│   ├── components/
-│   │   ├── Navbar.tsx
-│   │   ├── HighlightedNote.tsx      # Token-highlighted note rendering
-│   │   ├── TabularInputs.tsx        # Vitals/demographics form
-│   │   ├── charts/ProbabilityChart.tsx
-│   │   └── ui/                      # ModelSelector, TaskSelector, ConfidenceBar, ResultsPanel
-│   ├── styles/globals.css
-│   ├── utils/api.ts
-│   ├── Dockerfile
-│   └── tailwind.config.js
-├── .github/workflows/ci.yml         # Lint, type-check, test on every push
-├── docker-compose.yml
-└── README.md
-```
-
----
 <div align="center">
 
-*Built by [Yamini G](https://github.com/yamini-nlp)*
+# Prognos AI
+
+A research prototype that predicts 30-day readmission, length-of-stay band and medical specialty from synthetic discharge notes, and compares three approaches: a TF-IDF baseline, a text-plus-vitals hybrid, and a prompted hosted LLM.
+
+[Live demo](https://prognos-ai-five.vercel.app) · [Source](https://github.com/yamini-nlp/Prognos-AI) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Limitations](#limitations)
+
+![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.138-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Next.js 14](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+[![CI](https://github.com/yamini-nlp/Prognos-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/yamini-nlp/Prognos-AI/actions/workflows/ci.yml)
+
+</div>
+
+---
+
+## 🩺 Motivation
+
+Discharge notes carry information that structured fields such as vitals and comorbidity counts do not. This project asks two narrow questions: does adding structured features to note text improve prediction, and how does a prompted general-purpose LLM compare with small models trained for the task? Each prediction comes with token-level evidence so the output can be inspected.
+
+All data is generated by code in this repository. The project is about method and engineering; it says nothing about performance on real clinical notes.
+
+## ✨ Features
+
+- **Three tasks:** 30-day readmission (2 classes), length-of-stay band (short, medium, long) and medical specialty (5 classes).
+- **Three models behind one API:** `baseline`, `hybrid` and `groq`, selected per request.
+- **Explanations:** highlighted note tokens for the baseline and hybrid (TF-IDF × coefficient, or SHAP), vitals contributions for the hybrid, and key phrases with reasoning for the LLM.
+- **Synthetic data generator:** seeded, five specialties with one note template each, labels drawn from a severity score.
+- **Training:** from the Train page, with `POST /train`, or with `python -m training.train`.
+- **Interface:** a dashboard, a prediction console (sample notes, optional vitals form for the hybrid) and a training page.
+- **Engineering:** pytest and Jest suites, a GitHub Actions workflow, non-root Docker images and Docker Compose.
+
+<a id="architecture"></a>
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js UI<br/>dashboard, predict, train"] -->|"JSON over HTTP"| API["FastAPI app<br/>validation, CORS, security headers"]
+    API --> REG["In-memory model registry"]
+    REG --> B["Baseline<br/>TF-IDF + logistic regression"]
+    REG --> H["Hybrid<br/>TF-IDF + vitals + logistic regression"]
+    REG --> L["LLM client<br/>prompted JSON"]
+    L -->|"chat completions"| G["Groq API<br/>default openai/gpt-oss-120b"]
+    B --- S[("saved_models/*.pkl")]
+    H --- S
+    API -->|"POST /train, background task"| T["training/train.py"]
+    T --> D["Synthetic data generator"]
+    T --> S
+    API --> X["Explanation payload<br/>token highlights, key phrases"]
+```
+
+| | Baseline | Hybrid | LLM |
+|---|---|---|---|
+| Input | note text | note text plus optional vitals (defaults if omitted) | note text, first 3,000 characters |
+| Trained in this repo | yes, per task | yes, per task | no: hosted model, prompted |
+| Probabilities | `predict_proba` | `predict_proba` | built from the model's stated confidence |
+| Explanation | TF-IDF × coefficient or SHAP | same, plus vitals contributions | key phrases returned by a second LLM call |
+| Evaluated here | yes | yes | no |
+
+## 🔧 Engineering Notes
+
+- **Synthetic labels.** `backend/data/synthetic_generator.py` computes a severity score from vitals, comorbidity count and prior admissions, then samples the length-of-stay band and readmission from probabilities that depend on it. Specialty is chosen independently. Because labels are sampled, the tasks have an error floor that has not been quantified.
+- **Preprocessing.** Lowercasing, unit-value normalisation, NLTK tokenisation, stopword removal (plus a short clinical list) and WordNet lemmatisation.
+- **Baseline.** TF-IDF (up to 20k features, 1–3-grams) into class-balanced logistic regression, fitted on an 80/20 stratified split (`random_state=42`).
+- **Hybrid.** TF-IDF (up to 15k features, 1–2-grams) concatenated with 18 standardised features (11 raw vitals and demographics, 7 derived such as shock index) into class-balanced logistic regression. The vectoriser and scaler are fitted on the training split only.
+- **Linear SHAP.** `backend/utils/linear_shap.py` computes SHAP values for the linear models in closed form: coefficient × (feature value − training-set mean), with the mean stored in each model file. Tests check that the values sum to the model's score minus the score of the average note, and that they agree with `shap.LinearExplainer` (`shap` is a dev dependency used by tests only). Models saved before this change have no stored mean and return a 400 asking for retraining.
+- **LLM client.** Prompts ask for JSON; replies are parsed, range-checked and clamped. Notes are truncated (3,000 characters to predict, 2,500 to explain), so one `groq` prediction makes two API calls.
+- **Serving.** Models load lazily into an in-process registry that is cleared after training. Training runs as a FastAPI background task.
+- **Hardening.** Pydantic validation, an origin allow-list for CORS, three response security headers, containers that run as a non-root user.
+- **Checks.** Counted from the repository on 2026-12-09: 45 backend test functions and 16 frontend test cases. The CI workflow runs ruff, mypy, pytest, ESLint, `tsc`, Jest and a production build.
+
+<a id="evaluation"></a>
+
+## 📊 Evaluation
+
+**Scope.** 1,200 synthetic notes from the seeded generator, 5×3 repeated stratified cross-validation (15 folds, seed 42), vectoriser and scaler fitted inside each fold. Values are mean ± standard deviation across folds. Produced by `backend/evaluation/cv_ablation.py`, run locally in December 2026 (macOS, Apple silicon, Python 3.14.6, scikit-learn 1.9.0). The printed output is not stored in the repository.
+
+| Task and metric | Majority class | Text only | Vitals only | Hybrid |
+|---|---|---|---|---|
+| Readmission, accuracy | 0.516 | 0.536 ± 0.025 | 0.572 ± 0.039 | 0.592 ± 0.028 |
+| Readmission, ROC-AUC | 0.500 | 0.547 ± 0.028 | 0.614 ± 0.035 | 0.629 ± 0.033 |
+| Length of stay, accuracy | 0.493 | 0.354 ± 0.025 | 0.422 ± 0.022 | 0.428 ± 0.017 |
+| Length of stay, balanced accuracy | 0.333 | 0.350 ± 0.023 | 0.402 ± 0.020 | 0.405 ± 0.023 |
+| Specialty, accuracy | 0.220 | 1.000 | 0.210 ± 0.018 | 1.000 |
+
+"Text only" uses the baseline configuration; "vitals only" is logistic regression on the 18 structured features.
+
+- The hybrid beats text only (+0.057 ± 0.023 accuracy on readmission, +0.074 ± 0.023 on length of stay), but it is within fold-to-fold spread of vitals only (+0.020 ± 0.032 and +0.006 ± 0.027). On this data the note text adds no measurable signal beyond the vitals.
+- The baseline tokeniser drops bare numerals. Keeping them changed accuracy by +0.007 ± 0.014 (readmission) and +0.022 ± 0.015 (length of stay), too little to explain the weak text-only results.
+- Length-of-stay accuracy is below the majority rate because training uses class-balanced weights; balanced accuracy and AUC (0.58 for the hybrid) show weak signal.
+- Specialty is near-trivial for text because each specialty has one fixed template.
+- `python -m training.train` (single 80/20 split, 240 validation notes) gives readmission accuracy 0.533 (baseline) and 0.554 (hybrid), length of stay 0.383 and 0.388, specialty 1.000 for both. A split this small cannot separate models that differ by a few points.
+- The LLM path has not been evaluated.
+
+## 🧰 Tech Stack
+
+| Area | Technologies |
+|---|---|
+| Backend | FastAPI, Uvicorn, Pydantic v2 and pydantic-settings |
+| ML and data | scikit-learn, NumPy, pandas, SciPy, joblib, NLTK |
+| LLM | Groq Python SDK (hosted model, used as-is) |
+| Frontend | Next.js 14, React 18, TypeScript, Tailwind CSS, Recharts, lucide-react |
+| Testing and tooling | pytest, pytest-cov, `shap` (tests only), Jest, Testing Library, ruff, mypy, ESLint |
+| Delivery | Docker, Docker Compose, GitHub Actions, a Render blueprint (`backend/render.yaml`) |
+
+## 📁 Project Structure
+
+```
+backend/
+  main.py  config.py            API routes, settings
+  models/                       baseline, hybrid and Groq model classes, registry
+  utils/                        preprocessing, features, metrics, explanations, linear_shap.py
+  data/synthetic_generator.py   seeded note and label generator
+  training/train.py             trains baseline and hybrid for each task
+  evaluation/cv_ablation.py     cross-validation and ablations
+  tests/                        pytest suite
+frontend/
+  pages/                        index (dashboard), predict, train
+  components/  utils/api.ts     UI components, typed API client
+.github/workflows/ci.yml  docker-compose.yml
+```
+
+## 🚀 Getting Started
+
+**Prerequisites:** Python 3.11 (pinned in `backend/.python-version`, CI and Docker) and Node 20 (CI and Docker; the locked Next.js 14.2.35 requires Node 18.17 or newer). A Groq API key is needed only for the `groq` model. NLTK data downloads on first run, so the first start needs network access.
+
+```bash
+git clone https://github.com/yamini-nlp/Prognos-AI.git && cd Prognos-AI
+
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env
+uvicorn main:app --reload --port 8000
+
+cd ../frontend                          # in a second terminal
+npm ci && npm run dev                   # http://localhost:3000
+```
+
+Train the baseline and hybrid models from the Train page, or with `python -m training.train` in `backend/`. Run the checks with `python -m pytest -q` (backend) and `npm test` (frontend), and the cross-validation with `python evaluation/cv_ablation.py`. For containers: `cp backend/.env.example backend/.env && docker compose up --build`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | empty | Required only for `model_type: groq` |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Model name sent to Groq |
+| `MODEL_DIR`, `DATA_DIR` | `./saved_models`, `./data` | Where models and the cached dataset live |
+| `ENV` | `development` | `test` silences the missing-key warning |
+| `AUTO_TRAIN` | `false` | Train at startup if any of the six models is missing (existing `.pkl` files are deleted first); `backend/render.yaml` sets it to `true` |
+| `ALLOWED_ORIGINS` | `http://localhost:3000` | Extra comma-separated CORS origins; `http://localhost:3000` and `https://prognos-ai-five.vercel.app` are always allowed |
+| `ALLOWED_ORIGIN_REGEX` | unset | Optional regular expression for further allowed origins |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Frontend API address, read at build time |
+
+## 🔌 API Overview
+
+| Method | Path | Purpose | Called by the bundled UI |
+|---|---|---|---|
+| GET | `/health` | Status and per-task model availability | Dashboard, Predict |
+| GET | `/sample-note?specialty=` | One synthetic note | Predict |
+| POST | `/predict` | `note` (20–8,000 characters), `task`, `model_type`, optional `tabular`, `explain_method` (`tfidf` or `shap`) | Predict |
+| POST | `/train` | Background training, `n_samples` 200–5,000 (default 1,200) | Train |
+| POST | `/explain` | Explanation without a prediction | not called |
+| GET | `/models/status`, `/tasks`, `/` | Availability, task labels, banner | not called |
+
+Errors: 422 validation, 400 model untrained or SHAP background missing, 500 other failures (the message includes the exception text). OpenAPI docs are served at `/docs`.
+
+<a id="limitations"></a>
+
+## ⚠️ Limitations
+
+- **Synthetic data only.** No real or de-identified clinical notes, no external benchmark.
+- **Weak signal.** Readmission and length of stay are only modestly above chance, and the signal comes from vitals. Specialty is trivial for text.
+- **Uncontrolled comparison.** The baseline and hybrid differ in tokeniser, n-gram range, feature cap, regularisation and inputs.
+- **LLM unevaluated.** No accuracy has been measured, and its probabilities are constructed from self-reported confidence.
+- **Unvalidated attributions.** SHAP and coefficient scores describe the linear models, not clinical causation. Only words present in the note are highlighted although absent words also contribute to the total.
+- **No authentication or rate limiting,** including on `/train`; 500 responses return exception text; `/health` reports the LLM as available without checking the API key.
+- **No persistent model storage by default.** `saved_models/` is git-ignored, so a fresh deployment has no trained baseline or hybrid models until they are trained from the Train page or `AUTO_TRAIN` is set (the Render blueprint sets it).
+- **Results are not stored in the repository,** only reproducible with the scripts above.
+
+
+<div align="center">
+
+Built by Yamini G ([@yamini-nlp](https://github.com/yamini-nlp)) 
 
 </div>
