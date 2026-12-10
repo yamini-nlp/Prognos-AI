@@ -10,10 +10,21 @@ A research prototype that predicts 30-day readmission, length-of-stay band and m
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.138-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![Next.js 14](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=nextdotjs&logoColor=white)
 [![CI](https://github.com/yamini-nlp/Prognos-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/yamini-nlp/Prognos-AI/actions/workflows/ci.yml)
+![License](https://img.shields.io/github/license/yamini-nlp/Prognos-AI?style=flat-square)
 
 </div>
 
 ---
+
+## 🖼️ Screenshots
+
+| Baseline with SHAP highlights | Hybrid with vitals |
+|---|---|
+| ![Baseline prediction with SHAP highlights](docs/screenshots/predict-baseline.png) | ![Hybrid prediction with vitals contributions](docs/screenshots/predict-hybrid.png) |
+
+| LLM with reasoning | Training page |
+|---|---|
+| ![LLM prediction with reasoning and key phrases](docs/screenshots/predict-llm.png) | ![Training page with instructions](docs/screenshots/train.png) |
 
 ## 🩺 Motivation
 
@@ -179,8 +190,9 @@ Errors: 422 validation, 400 model untrained or SHAP background missing, 500 othe
 - **Results are not stored in the repository,** only reproducible with the scripts above.
 
 
+
 <div align="center">
 
-Built by Yamini G ([@yamini-nlp](https://github.com/yamini-nlp)) 
+Built by [Yamini G](https://github.com/yamini-nlp)
 
 </div>
