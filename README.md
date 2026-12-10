@@ -20,11 +20,11 @@ A research prototype that predicts 30-day readmission, length-of-stay band and m
 
 | Baseline with SHAP highlights | Hybrid with vitals |
 |---|---|
-| ![Baseline prediction with SHAP highlights](docs/screenshots/predict-baseline.png) | ![Hybrid prediction with vitals contributions](docs/screenshots/predict-hybrid.png) |
+| ![Baseline prediction with SHAP highlights](docs/predict-baseline.png) | ![Hybrid prediction with vitals contributions](docs/predict-hybrid.png) |
 
 | LLM with reasoning | Training page |
 |---|---|
-| ![LLM prediction with reasoning and key phrases](docs/screenshots/predict-llm.png) | ![Training page with instructions](docs/screenshots/train.png) |
+| ![LLM prediction with reasoning and key phrases](docs/predict-llm.png) | ![Training page with instructions](docs/train.png) |
 
 ## 🩺 Motivation
 
