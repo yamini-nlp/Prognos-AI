@@ -189,7 +189,7 @@ Errors: 422 validation, 400 model untrained or SHAP background missing, 500 othe
 - **No persistent model storage by default.** `saved_models/` is git-ignored, so a fresh deployment has no trained baseline or hybrid models until they are trained from the Train page or `AUTO_TRAIN` is set (the Render blueprint sets it).
 - **Results are not stored in the repository,** only reproducible with the scripts above.
 
-
+---
 
 <div align="center">
 
